@@ -6,10 +6,54 @@ A dbt project template for Dune using Trino and uv for Python package management
 
 [![Latest Release](https://img.shields.io/github/v/release/duneanalytics/dune-dbt-template?label=latest%20release)](https://github.com/duneanalytics/dune-dbt-template/releases) | [CHANGELOG](CHANGELOG.md)
 
+## This repository is an example
+
+This is an **example template**, not a supported Dune product surface. It exists to
+demonstrate how to model data with dbt against Dune and how to sync the results to an
+external warehouse with datashares.
+
+Once you copy it, the repository is yours. The models, macros and workflows here are
+starting points to adapt, and anything you add or change is under your own review and
+testing. The supported products underneath are Dune's SQL interface and the datashare
+SQL extensions; this repository is one illustration of using them.
+
+## Managing your storage
+
+**Cleaning up tables is your responsibility.** A dbt project accumulates tables across
+dev, CI and production schemas, and every one of them occupies storage until you remove
+it. Be mindful that tables you no longer need still cost you.
+
+Table maintenance uses the same Dune Trino API endpoint that this dbt project writes to:
+`trino.api.dune.com`. These statements cannot be run from the Dune app. You can use
+any Trino client configured with the equivalent settings in `profiles.yml`.
+
+This template includes [`scripts/drop_tables.py`](scripts/drop_tables.py) as an
+intentionally narrow **example, not a supported Dune tool**. It accepts one exact table
+per run, does not handle views, and has no bulk or pattern-matching mode. Dry run is
+the default:
+
+```bash
+uv run python scripts/drop_tables.py \
+  --schema your_schema \
+  --table your_table
+```
+
+Passing `--execute` prints the same preview, pauses, and accepts only `Y` or `N`. It
+connects to the API endpoint and drops the table only after an explicit `Y`:
+
+```bash
+uv run python scripts/drop_tables.py \
+  --schema your_schema \
+  --table your_table \
+  --execute
+```
+
+See [`scripts/README.md`](scripts/README.md) for the complete example and prerequisites.
+
 ## ⚠️ NOTE ⚠️
 
 Running dbt models on Dune from automated pipelines can quickly consume a lot of credits on Dune.
-We have disabled the CI workflows in this repo by default to prevent accidents.
+Workflows that run dbt models are disabled by default to prevent accidents. Offline unit tests remain enabled and do not consume Dune credits.
 Please check the **[Development Workflow](docs/development-workflow.md)** doc for more information.
 
 When you're ready to enable automated dbt runs on PRs, pushes to main, or a schedule, uncomment the triggers in the github workflow files:
@@ -25,6 +69,8 @@ When you're ready to enable automated dbt runs on PRs, pushes to main, or a sche
 - **[Getting Started](docs/getting-started.md)** - Initial setup for new developers
 - **[Development Workflow](docs/development-workflow.md)** - How to develop models
 - **[dbt Best Practices](docs/dbt-best-practices.md)** - Patterns and configurations
+- **[Dune Table Privacy](docs/dune-table-privacy.md)** - Control public/private access to tables
+- **[Dune Datashares](docs/dune-datashares.md)** - Sync tables to external warehouses
 - **[Testing](docs/testing.md)** - Test requirements
 - **[CI/CD](docs/cicd.md)** - GitHub Actions workflows
 - **[Troubleshooting](docs/troubleshooting.md)** - Common issues
@@ -149,8 +195,35 @@ select * from dune.dune__tmp_.dbt_template_view_model
 | Incremental (Merge)         | `dbt_template_merge_incremental_model.sql`         | Efficient updates via merge         |
 | Incremental (Delete+Insert) | `dbt_template_delete_insert_incremental_model.sql` | Efficient updates via delete+insert |
 | Incremental (Append)        | `dbt_template_append_incremental_model.sql`        | Append-only with deduplication      |
+| Incremental (Datashare)     | `dbt_template_datashare_sync_model.sql`            | Merge model with changefeed sync   |
 
 All templates are in `models/templates/`.
+
+## Datashares
+
+This template uses datashares with change data feed (CDF). For `table` and `incremental` models, set `meta.datashare_sync.enabled: true`, a non-empty model `unique_key`, and `properties.change_data_feed_enabled: "true"`. Dune syncs changes from the last completed watermark to your registered destination.
+
+See [docs/dune-datashares.md](docs/dune-datashares.md) for setup, `run-operation` examples, and cleanup commands.
+
+## Table Privacy
+
+By default, all tables are **private** — only your team can see or query them. Setting `meta.dune.public: true` makes a table accessible to all Dune users: queryable via the SQL editor, API, dashboards, and visible in the data explorer.
+
+```sql
+{{ config(
+    alias = 'my_model'
+    , materialized = 'table'
+    , meta = {
+        "dune": {
+            "public": true
+        }
+    }
+) }}
+```
+
+Privacy is only applied in the `prod` target and has no effect in development. Views are skipped: their privacy cannot be changed after creation, and a view over private tables stays restricted anyway.
+
+See **[Dune Table Privacy](docs/dune-table-privacy.md)** for folder-level config, incremental models, and raw SQL reference.
 
 ## GitHub Actions
 
@@ -172,7 +245,7 @@ Runs on every PR. Enforces branch is up-to-date with main, then runs and tests m
 
 ### Production Workflow (Scheduled)
 
-Runs hourly on main branch. Uses state comparison to only full refresh modified models, then runs normal cadence runs.
+Runs on a schedule on main branch (disabled by default; choose a cadence for your freshness requirements and credit budget). Uses state comparison to only full refresh modified models, then runs normal cadence runs.
 
 **Target:** Sets `DBT_TARGET: prod` to write to production schemas (`{team}`)
 
@@ -246,8 +319,8 @@ models/          # dbt models and templates
 macros/          # Custom Dune macros (schema overrides, sources)
   └── dune_dbt_overrides/
       └── get_custom_schema.sql  # Controls schema naming based on target
-scripts/         # Utility scripts for managing your Dune dbt project
-  └── drop_tables.py  # Drop tables/views by schema pattern or specific table
+scripts/         # Example maintenance scripts (not supported Dune tooling)
+  └── drop_tables.py  # Preview or drop one exact table
 .cursor/         # Cursor AI rules (dbt-best-practices.mdc)
   └── rules/
       └── dbt-best-practices.mdc  # dbt patterns and configurations
@@ -267,10 +340,6 @@ The `get_custom_schema.sql` macro determines where models are written based on t
 | `dev`  | Set to `alice`    | `{team}__tmp_alice` | Personal dev space |
 
 This ensures safe isolation between development and production environments.
-
-## Utility Scripts
-
-The `scripts/` directory contains utility scripts for managing tables and schemas. See [scripts/README.md](scripts/README.md) for details.
 
 ## Links
 

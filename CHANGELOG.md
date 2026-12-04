@@ -2,6 +2,32 @@
 
 All notable changes to this template will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **DataShare sync**: `meta.datashare_sync` enables changefeed replication to your registered destination, with optional `partitioning` on a raw date/timestamp column. Remove a share with `delete_datashare_sync`. See `docs/dune-datashares.md`.
+- **DataShare sync change data feed**: `meta.datashare_sync` models must set `properties.change_data_feed_enabled = true` when the table is created. The post-hook fails compilation if it is missing. See the example model and `docs/dune-datashares.md`.
+
+### Changed
+- **Changefeed datashares**: use the CDF post-hook in `datashare_sync_post_hook.sql` and `dbt_template_datashare_sync_model.sql`. Syncs require a non-empty model `unique_key` and CDF enabled at table creation.
+- **Renamed "table visibility" to "table privacy"** (breaking): the `set_table_visibility` macro is now `set_table_privacy`, `macros/dune_dbt_overrides/set_table_visibility.sql` is now `set_table_privacy.sql`, and `docs/dune-table-visibility.md` is now `docs/dune-table-privacy.md`. Dune's catalog already uses "visibility" for a separate, admin-only property that controls Data Explorer listing. If you call `set_table_visibility` outside the `dbt_project.yml` post-hook, rename the call. The `meta.dune.public` config and the underlying `dune.public` property are unchanged.
+- **Clarified view privacy**: the post-hook still skips views, but the docs no longer imply this leaves them exposed. A view's privacy cannot be changed after creation, and reading a view authorizes against each underlying table, so a view over private tables stays restricted.
+
+### Fixed
+- **Datashare `run-operation` could sync dev schemas**: `datashare_trigger_sync_operation` had no target guard, so running it without `--target prod` registered the dev temp schema (`<team>__tmp_<suffix>`) as a real datashare and shipped it to the destination warehouse. It now raises a clear error outside `prod`, naming the schema it would have registered. `dry_run: true` is still permitted on any target, and `allow_prod_only: false` is available as an explicit override.
+- **Datashare docs omitted `--target prod`**: all `run-operation` examples in `docs/dune-datashares.md` now pass `--target prod`, with a note explaining why it matters.
+
+## [v1.4.0] - 2026-04-02
+
+### Added
+- **Datashare support**: Opt-in replication with a prod-only post-hook and setup documentation (#61)
+- **Table visibility control**: `set_table_visibility` post-hook and `meta.dune.public` (sugar over `extra_properties`) for public vs private tables (#57)
+- **Table visibility documentation**: `docs/dune-table-visibility.md` covering folder-level config, prod-only behavior, combining with datashare, and raw SQL fallbacks (#60)
+
+### Changed
+- **GitHub Actions**: PR, push, and schedule triggers commented out by default; workflows remain runnable via `workflow_dispatch` with documentation for re-enabling (#53)
+- **Docs and templates**: Documentation refresh, leaner template models, and minor macro/workflow tweaks (#52)
+
 ## [v1.3.0] - 2026-01-05
 
 ### Changed
